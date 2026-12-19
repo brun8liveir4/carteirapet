@@ -630,14 +630,14 @@
       toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
     }
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '\u0026amp;')
-    .replace(/</g, '\u0026lt;')
-    .replace(/>/g, '\u0026gt;')
-    .replace(/"/g, '\u0026quot;')
-    .replace(/'/g, '\u0026#39;');
-}
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '\u0026amp;')
+        .replace(/</g, '\u0026lt;')
+        .replace(/>/g, '\u0026gt;')
+        .replace(/"/g, '\u0026quot;')
+        .replace(/'/g, '\u0026#39;');
+    }
 
     function getSpeciesEmoji(species) {
       if (species === 'Gato') return '🐱';
@@ -675,32 +675,54 @@ function escapeHtml(str) {
       return Math.floor(Date.UTC(year, month - 1, day) / 86400000);
     }
 
-    function getVaccineStatus(nextDate) {
-      const dueDay = parseDateToUtcDay(nextDate);
-      if (dueDay === null) {
-        return { key: 'uptodate', label: 'Em dia', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
-      }
+    function getVaccineStatus(vaccineOrNextDate) {
+      const vaccine = typeof vaccineOrNextDate === 'object' && vaccineOrNextDate !== null
+        ? vaccineOrNextDate
+        : { nextDate: vaccineOrNextDate };
 
       const now = new Date();
       const todayDay = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
-      const diffDays = dueDay - todayDay;
-      const upcomingWindowDays = 30; // altere para 60 ou 90 se quiser janela maior
+      const upcomingWindowDays = 30;
 
-      if (diffDays < 0) {
+      const dueDay = parseDateToUtcDay(vaccine.nextDate);
+      if (dueDay !== null) {
+        const diffDays = dueDay - todayDay;
+        if (diffDays < 0) {
+          return {
+            key: 'overdue',
+            label: `Atrasada (${Math.abs(diffDays)}d)`,
+            badgeClass: 'bg-rose-50 text-rose-700 border-rose-200'
+          };
+        }
+        if (diffDays <= upcomingWindowDays) {
+          return {
+            key: 'upcoming',
+            label: diffDays === 0 ? 'Vence hoje' : `Em ${diffDays} dia${diffDays === 1 ? '' : 's'}`,
+            badgeClass: 'bg-amber-50 text-amber-700 border-amber-200'
+          };
+        }
         return {
-          key: 'overdue',
-          label: `Atrasada (${Math.abs(diffDays)}d)`,
-          badgeClass: 'bg-rose-50 text-rose-700 border-rose-200'
+          key: 'uptodate',
+          label: 'Em dia',
+          badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200'
         };
       }
-      if (diffDays <= upcomingWindowDays) {
+
+      const appliedDay = parseDateToUtcDay(vaccine.date);
+      if (appliedDay !== null && appliedDay > todayDay) {
+        const diffApplied = appliedDay - todayDay;
         return {
           key: 'upcoming',
-          label: diffDays === 0 ? 'Vence hoje' : `Em ${diffDays} dia${diffDays === 1 ? '' : 's'}`,
+          label: diffApplied <= upcomingWindowDays ? `Em ${diffApplied}d` : 'Agendada',
           badgeClass: 'bg-amber-50 text-amber-700 border-amber-200'
         };
       }
-      return { key: 'uptodate', label: 'Em dia', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+
+      return {
+        key: 'uptodate',
+        label: 'Em dia',
+        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200'
+      };
     }
 
     function openConfirm(title, message, onConfirm) {
@@ -811,7 +833,16 @@ function escapeHtml(str) {
       await signOut(auth);
     });
 
+    const loadingFallback = setTimeout(() => {
+      if (!loadingScreen.classList.contains('hidden')) {
+        loadingScreen.classList.add('hidden');
+        authScreen.classList.remove('hidden');
+        showAuthError('A autenticação demorou a responder. Verifique bloqueadores de anúncios ou use o Modo Demonstração.');
+      }
+    }, 6000);
+
     onAuthStateChanged(auth, (user) => {
+      clearTimeout(loadingFallback);
       loadingScreen.classList.add('hidden');
       if (isDemoMode) return;
       if (user) {
@@ -947,7 +978,7 @@ function escapeHtml(str) {
       let overdue = 0;
 
       petVaccines.forEach(v => {
-        const status = getVaccineStatus(v.nextDate);
+        const status = getVaccineStatus(v);
         if (status.key === 'overdue') overdue++;
         else if (status.key === 'upcoming') upcoming++;
         else upToDate++;
@@ -964,7 +995,7 @@ function escapeHtml(str) {
 
       const filtered = activeFilter === 'all'
         ? petVaccines
-        : petVaccines.filter(v => getVaccineStatus(v.nextDate).key === activeFilter);
+        : petVaccines.filter(v => getVaccineStatus(v).key === activeFilter);
 
       if (filtered.length === 0) {
         vaccinesList.innerHTML = `
@@ -978,7 +1009,7 @@ function escapeHtml(str) {
       }
 
       vaccinesList.innerHTML = filtered.map(v => {
-        const st = getVaccineStatus(v.nextDate);
+        const st = getVaccineStatus(v);
         return `
           <article data-id="${escapeHtml(v.id)}" class="vaccine-card bg-white rounded-2xl border border-slate-200/80 hover:border-brand-300 shadow-xs p-4 transition-all cursor-pointer">
             <div class="flex items-start justify-between gap-3">
@@ -1131,10 +1162,10 @@ function escapeHtml(str) {
 
       const pending = vaccines
         .filter(v => {
-          const s = getVaccineStatus(v.nextDate).key;
+          const s = getVaccineStatus(v).key;
           return s === 'upcoming' || s === 'overdue';
         })
-        .sort((a, b) => (a.nextDate || '').localeCompare(b.nextDate || ''));
+        .sort((a, b) => (a.nextDate || a.date || '').localeCompare(b.nextDate || b.date || ''));
 
       const subject = `Lembrete de Vacinação PetCard: ${petName}`;
       const lines = [
@@ -1145,10 +1176,13 @@ function escapeHtml(str) {
       ];
 
       if (pending.length > 0) {
-        lines.push(`Vacinas próximas do vencimento ou atrasadas:`);
+        lines.push(`Vacinas próximas do vencimento, agendadas ou atrasadas:`);
         pending.forEach(v => {
-          const st = getVaccineStatus(v.nextDate);
-          lines.push(`- ${v.name}: reforço em ${formatDateBR(v.nextDate)} (${st.label})`);
+          const st = getVaccineStatus(v);
+          const refLabel = v.nextDate
+            ? `reforço em ${formatDateBR(v.nextDate)}`
+            : `aplicação em ${formatDateBR(v.date)}`;
+          lines.push(`- ${v.name}: ${refLabel} (${st.label})`);
         });
       } else {
         lines.push(`Todas as vacinas registradas de ${petName} estão em dia! Total de registros: ${vaccines.length}.`);
