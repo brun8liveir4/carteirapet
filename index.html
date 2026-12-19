@@ -630,14 +630,14 @@
       toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
     }
 
-function escapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&')
+        .replace(/</g, '<')
+        .replace(/>/g, '>')
+        .replace(/"/g, '"')
+        .replace(/'/g, ''');
+    }
 
     function getSpeciesEmoji(species) {
       if (species === 'Gato') return '🐱';
@@ -667,19 +667,38 @@ function escapeHtml(str) {
       return `${years}a ${rem}m`;
     }
 
+    function parseDateToUtcDay(dateStr) {
+      if (!dateStr) return null;
+      const parts = String(dateStr).split('-').map(Number);
+      if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+      const [year, month, day] = parts;
+      return Math.floor(Date.UTC(year, month - 1, day) / 86400000);
+    }
+
     function getVaccineStatus(nextDate) {
-      if (!nextDate) {
+      const dueDay = parseDateToUtcDay(nextDate);
+      if (dueDay === null) {
         return { key: 'uptodate', label: 'Em dia', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
       }
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const due = new Date(nextDate + 'T00:00:00');
-      const diffDays = Math.round((due - today) / (1000 * 60 * 60 * 24));
+
+      const now = new Date();
+      const todayDay = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+      const diffDays = dueDay - todayDay;
+      const upcomingWindowDays = 30; // altere para 60 ou 90 se quiser janela maior
+
       if (diffDays < 0) {
-        return { key: 'overdue', label: `Atrasada (${Math.abs(diffDays)}d)`, badgeClass: 'bg-rose-50 text-rose-700 border-rose-200' };
+        return {
+          key: 'overdue',
+          label: `Atrasada (${Math.abs(diffDays)}d)`,
+          badgeClass: 'bg-rose-50 text-rose-700 border-rose-200'
+        };
       }
-      if (diffDays <= 30) {
-        return { key: 'upcoming', label: diffDays === 0 ? 'Vence hoje' : `Em ${diffDays} dia${diffDays === 1 ? '' : 's'}`, badgeClass: 'bg-amber-50 text-amber-700 border-amber-200' };
+      if (diffDays <= upcomingWindowDays) {
+        return {
+          key: 'upcoming',
+          label: diffDays === 0 ? 'Vence hoje' : `Em ${diffDays} dia${diffDays === 1 ? '' : 's'}`,
+          badgeClass: 'bg-amber-50 text-amber-700 border-amber-200'
+        };
       }
       return { key: 'uptodate', label: 'Em dia', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
     }
